@@ -46,6 +46,8 @@ jobs:
             cpu: cortex-a76
 
     env:
+      IVI_REPO: https://github.com/luizfern12/ivi-homescreen.git
+      IVI_REF: f391f1db460eb315f9216a002778033828070084
       FLUTTER_VERSION: ${{ inputs.flutter-version || '3.47.7' }}
       BUILD_MODE: ${{ inputs.build-mode || 'release' }}
       LAUNCHER_ARGS: ${{ github.event_name == 'push' && '--fullscreen' || inputs.launcher-args }}
@@ -73,8 +75,11 @@ jobs:
           mkdir -p "$B"
 
           git clone --depth 1 https://github.com/toyota-connected/emb_cli.git "$B/emb_cli"
-          git clone --depth 1 --recurse-submodules \
-            https://github.com/toyota-connected/ivi-homescreen.git "$B/ivi-homescreen"
+          git init "$B/ivi-homescreen"
+          git -C "$B/ivi-homescreen" remote add origin "$IVI_REPO"
+          git -C "$B/ivi-homescreen" fetch --depth 1 origin "$IVI_REF"
+          git -C "$B/ivi-homescreen" checkout --detach FETCH_HEAD
+          git -C "$B/ivi-homescreen" submodule update --init --recursive --depth 1
           git clone --depth 1 --recurse-submodules --shallow-submodules \
             https://github.com/toyota-connected/ivi-homescreen-plugins.git "$B/ivi-homescreen-plugins"
 
