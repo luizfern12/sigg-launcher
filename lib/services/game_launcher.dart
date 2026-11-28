@@ -32,6 +32,11 @@ class GameLauncher {
 
   static Future<void> launch(BuildContext context, GameEntry game) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
+    if (GameRunState.instance.running) {
+      debugPrint('GameLauncher.launch ignored: game already running');
+      _showError(messenger, 'Um jogo já está em execução.');
+      return;
+    }
     final exe = game.executable;
     if (exe == null || exe.trim().isEmpty) {
       _showError(messenger, 'Nenhum executável configurado para "${game.title}".');

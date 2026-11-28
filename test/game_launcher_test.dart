@@ -36,8 +36,8 @@ GameEntry _game(String exe) => GameEntry(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() { GameLauncher.stopBgm = () async {}; });
-  tearDown(GameLauncher.resetForTests);
+  setUp(() { GameLauncher.stopBgm = () async {}; GameRunState.instance.debugReset(); });
+  tearDown(() { GameLauncher.resetForTests(); GameRunState.instance.debugReset(); });
 
   Future<void> pump(WidgetTester tester, Future<void> Function(BuildContext) fn) async {
     late BuildContext ctx;
@@ -115,5 +115,22 @@ void main() {
     GameLauncher.processStarter = (e,a,{workingDirectory}) async => FakeProcess(exit: Future.value(0));
     await pump(tester, (ctx) => GameLauncher.launch(ctx, _game('/bin/true')));
     expect(calls, ['show1','delay:500','show2']);
+  });
+
+  testWidgets('second launch while running is rejected', (tester) async {
+    final calls = <String>[];
+    final exit = Completer<int>();
+    GameLauncher.hideWindow = () async { calls.add('hide'); return const HideResult(parked:true,minimized:true,minimizeSupported:true,failure:HideFailure.none); };
+    GameLauncher.showWindow = () async { calls.add('show'); return const ShowResult(restored:true,activated:true); };
+    GameLauncher.processStarter = (e,a,{workingDirectory}) async { calls.add('start'); return FakeProcess(exit: exit.future); };
+    late BuildContext ctx;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (c) { ctx = c; return const SizedBox(); }))));
+    final first = GameLauncher.launch(ctx, _game('/bin/one'));
+    await tester.runAsync(() async { await Future<void>.delayed(Duration.zero); });
+    await GameLauncher.launch(ctx, _game('/bin/two'));
+    exit.complete(0);
+    await tester.runAsync(() => first);
+    expect(calls.where((c) => c == 'start').length, 1);
+    expect(calls.where((c) => c == 'hide').length, 1);
   });
 }
