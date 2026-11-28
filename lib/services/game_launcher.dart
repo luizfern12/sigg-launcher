@@ -90,8 +90,16 @@ class GameLauncher {
       final stderr = StringBuffer();
       process.stderr.transform(utf8.decoder).listen(stderr.write);
       process.stdout.drain<void>();
+      debugPrint('GameLauncher.start title="${game.title}" pid=${process.pid} cwd=${workingDirectory ?? "."} cmd=$command');
       unawaited(_reportEarlyExit(messenger, game, process, stderr));
-      await process.exitCode;
+      final code = await process.exitCode;
+      final errLines = stderr.toString().split(RegExp(r'\r?\n'));
+      final tail = errLines.where((l) => l.isNotEmpty).toList();
+      final last = tail.length > 20 ? tail.sublist(tail.length - 20) : tail;
+      debugPrint('GameLauncher.exit title="${game.title}" pid=${process.pid} code=$code cwd=${workingDirectory ?? "."} cmd=$command');
+      if (last.isNotEmpty) {
+        debugPrint('GameLauncher.stderr.tail title="${game.title}" pid=${process.pid}\n${last.join("\n")}');
+      }
     } on ProcessException catch (e) {
       _showError(messenger, 'Não foi possível iniciar "${game.title}".\n${e.message}');
     } catch (e) {
@@ -116,9 +124,10 @@ class GameLauncher {
       onTimeout: () => -1,
     );
     if (exitCode == 0 || exitCode == -1) return;
-    final detail = stderr.toString().trim().isEmpty
-        ? 'código de saída $exitCode'
-        : stderr.toString().trim();
+    final err = stderr.toString().trim();
+    final lines = err.isEmpty ? const <String>[] : err.split(RegExp(r'\r?\n'));
+    final tail = lines.length > 20 ? lines.sublist(lines.length - 20).join('\n') : err;
+    final detail = tail.isEmpty ? 'código de saída $exitCode' : 'código de saída $exitCode\n$tail';
     _showError(messenger, 'Não foi possível iniciar "${game.title}".\n$detail');
   }
 
