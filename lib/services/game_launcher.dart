@@ -48,16 +48,10 @@ class GameLauncher {
     final command = file.existsSync() ? _quote(file.absolute.path) : exe;
     final workingDirectory = file.existsSync() ? file.absolute.parent.path : null;
 
-    final hide = await hideWindow();
-    final policy = hidePolicyFor(hide);
-    if (hide.failure != HideFailure.none) {
-      debugPrint('GameLauncher.hide failure=${hide.failure} code=${hide.errorCode} policy=$policy');
-      _showError(messenger, 'Falha ao ocultar launcher (${hide.errorCode ?? hide.failure.name}); prosseguindo.');
-    }
-
+    var hideAttempted = false;
     var showCalled = false;
     Future<void> showOnce() async {
-      if (showCalled) return;
+      if (!hideAttempted || showCalled) return;
       showCalled = true;
       var show = await showWindow();
       if (show.errorCode != null && show.warning == null) {
@@ -74,6 +68,23 @@ class GameLauncher {
 
     GameRunState.instance.setRunning(true);
     try {
+      HideResult hide;
+      try {
+        hide = await hideWindow();
+        hideAttempted = true;
+      } catch (e) {
+        hideAttempted = true;
+        debugPrint('GameLauncher.hide threw: $e');
+        hide = HideResult(
+          parked: false, minimized: false, minimizeSupported: false,
+          failure: HideFailure.unknown, errorCode: 'hide-threw', errorMessage: '$e',
+        );
+      }
+      final policy = hidePolicyFor(hide);
+      if (hide.failure != HideFailure.none) {
+        debugPrint('GameLauncher.hide failure=${hide.failure} code=${hide.errorCode} policy=$policy');
+        _showError(messenger, 'Falha ao ocultar launcher (${hide.errorCode ?? hide.failure.name}); prosseguindo.');
+      }
       final process = await processStarter('sh', ['-c', command],
           workingDirectory: workingDirectory);
       final stderr = StringBuffer();
