@@ -8,65 +8,89 @@ import 'package:sigg_launcher/services/bgm_player.dart';
 import 'package:sigg_launcher/services/game_run_state.dart';
 import 'package:sigg_launcher/services/window_service.dart';
 
+typedef ProcessStarter = Future<Process> Function(
+  String executable,
+  List<String> arguments, {
+  String? workingDirectory,
+});
+
 class GameLauncher {
+  static ProcessStarter processStarter = Process.start;
+  static Future<HideResult> Function() hideWindow = WindowService.hide;
+  static Future<ShowResult> Function() showWindow = WindowService.show;
+  static Future<void> Function(Duration) delay = Future.delayed;
+  static Future<void> Function() stopBgm = () => BgmPlayer.instance.stop(fade: false);
+
+  @visibleForTesting
+  static void resetForTests() {
+    processStarter = Process.start;
+    hideWindow = WindowService.hide;
+    showWindow = WindowService.show;
+    delay = Future.delayed;
+    stopBgm = () => BgmPlayer.instance.stop(fade: false);
+  }
+
   static Future<void> launch(BuildContext context, GameEntry game) async {
-    final messenger = ScaffoldMessenger.of(context);
+    final messenger = ScaffoldMessenger.maybeOf(context);
     final exe = game.executable;
     if (exe == null || exe.trim().isEmpty) {
-      _showError(
-        messenger,
-        'Nenhum executável configurado para "${game.title}".',
-      );
+      _showError(messenger, 'Nenhum executável configurado para "${game.title}".');
       return;
     }
 
-    // Do not wait for the fade: the window is about to be hidden, and the
-    // blocking native teardown would otherwise delay the game's startup.
-    unawaited(BgmPlayer.instance.stop(fade: false));
-
-    // If the value is an existing file, run it directly from its own folder
-    // (many games need the working directory to find their assets).
+    unawaited(stopBgm());
     final file = File(exe);
     final command = file.existsSync() ? _quote(file.absolute.path) : exe;
-    final workingDirectory = file.existsSync()
-        ? file.absolute.parent.path
-        : null;
+    final workingDirectory = file.existsSync() ? file.absolute.parent.path : null;
 
+    final hide = await hideWindow();
+    final policy = hidePolicyFor(hide);
+    if (hide.failure != HideFailure.none) {
+      debugPrint('GameLauncher.hide failure=${hide.failure} code=${hide.errorCode} policy=$policy');
+      _showError(messenger, 'Falha ao ocultar launcher (${hide.errorCode ?? hide.failure.name}); prosseguindo.');
+    }
+
+    var showCalled = false;
+    Future<void> showOnce() async {
+      if (showCalled) return;
+      showCalled = true;
+      var show = await showWindow();
+      if (show.errorCode != null && show.warning == null) {
+        debugPrint('GameLauncher.show failed code=${show.errorCode}; retrying once');
+        await delay(const Duration(milliseconds: 500));
+        show = await showWindow();
+        if (show.errorCode != null) {
+          debugPrint('GameLauncher.show retry failed code=${show.errorCode} msg=${show.errorMessage}');
+        }
+      } else if (show.warning != null) {
+        debugPrint('GameLauncher.show warning=${show.warning}');
+      }
+    }
+
+    GameRunState.instance.setRunning(true);
     try {
-      final process = await Process.start('sh', [
-        '-c',
-        command,
-      ], workingDirectory: workingDirectory);
-
-      // Drain output so a chatty game never blocks on a full pipe.
+      final process = await processStarter('sh', ['-c', command],
+          workingDirectory: workingDirectory);
       final stderr = StringBuffer();
       process.stderr.transform(utf8.decoder).listen(stderr.write);
       process.stdout.drain<void>();
-
-      // Hide the launcher while the game is running, then bring it back
-      // when the game closes.
-      GameRunState.instance.setRunning(true);
-      unawaited(WindowService.hide());
-      unawaited(
-        process.exitCode.then((_) async {
-          GameRunState.instance.setRunning(false);
-          await WindowService.show();
-          await Future<void>.delayed(const Duration(milliseconds: 500));
-        }),
-      );
-
-      // Report very quick startup failures (wrong path, missing command).
       unawaited(_reportEarlyExit(messenger, game, process, stderr));
+      await process.exitCode;
     } on ProcessException catch (e) {
-      _showError(
-        messenger,
-        'Não foi possível iniciar "${game.title}".\n${e.message}',
-      );
+      _showError(messenger, 'Não foi possível iniciar "${game.title}".\n${e.message}');
+    } catch (e) {
+      _showError(messenger, 'Não foi possível iniciar "${game.title}".\n$e');
+    } finally {
+      try {
+        await showOnce();
+      } finally {
+        GameRunState.instance.setRunning(false);
+      }
     }
   }
 
   static Future<void> _reportEarlyExit(
-    ScaffoldMessengerState messenger,
+    ScaffoldMessengerState? messenger,
     GameEntry game,
     Process process,
     StringBuffer stderr,
@@ -76,18 +100,15 @@ class GameLauncher {
       onTimeout: () => -1,
     );
     if (exitCode == 0 || exitCode == -1) return;
-
     final detail = stderr.toString().trim().isEmpty
         ? 'código de saída $exitCode'
         : stderr.toString().trim();
     _showError(messenger, 'Não foi possível iniciar "${game.title}".\n$detail');
   }
 
-  static String _quote(String value) {
-    return "'${value.replaceAll("'", r"'\''")}'";
-  }
+  static String _quote(String value) => "'${value.replaceAll("'", r"'\''")}'";
 
-  static void _showError(ScaffoldMessengerState messenger, String message) {
-    messenger.showSnackBar(SnackBar(content: Text(message)));
+  static void _showError(ScaffoldMessengerState? messenger, String message) {
+    messenger?.showSnackBar(SnackBar(content: Text(message)));
   }
 }
