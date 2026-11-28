@@ -58,8 +58,15 @@ Thread ownership: `m_damage_history`, `m_existing_damage_map`, `m_damage_invalid
 | Damage-history invalidation | built/unit-tested x86_64 PASS | raster-consumed atomic request; not EGL-isolated unit test |
 | Diag/build markers | built/unit-tested x86_64 PASS | drop-able commits |
 | Old smoke run (pre-gate binary) | invalid: binary lacked the gate | strings count 0 for gate/HideMark/Build; hidden-phase attach observed but not attributable to gate |
-| Aarch64 build/package | pending | Step 3 |
-| Pi smoke A | pending | Step 5 |
-| Pi stress B | pending | Step 5 |
-| Pi gate-only C1/C2 | pending | Step 5 |
-| Pi no-vsync refusal D | pending | Step 5 |
+| Aarch64 build/package | PASS | CI `sigg-pi-build` run `46171687166` (f3085656), artifact `ivi-step2-f3085656.tar.gz`, sha256 `bfbdd109f67f9a213c9ed884eee09fa72e944b645add03b4f4778f09532ac11b`, Pi `[Build] sha=f3085656 built=Nov 28 2026 17:41:46 gate=present_gate diag=hide_probe` |
+| Pi smoke A | PASS | `runA-smoke.log`: hide-complete/show-call markers present; `[HideProbe] show->first-present ms=20`; no homescreen left running |
+| Pi stress B | PASS (gate evidence) | `runB-stress.log`: `cycles_done=50 stress_complete=1 stress_handler_exceptions=0 hidden_attach=0 hidden_commit=0 gate_skipped_sum=4` (gate_skipped from diag counter, not wayland attach/commit). Timeout-killed after completion; no homescreen left running |
+| Pi gate-only C1 | PASS | `runC1-gate.log`: `open attach_with_buffer=1072 commit=1073`, `closed attach_with_buffer=0 commit=0`; gate close/open markers present; screenshot `/tmp/step2-autopilot/shots/runC1-shot.png` |
+| Pi gate-only C2 (SIGG_DISABLE_DAMAGE_INVALIDATE=1) | PASS | `runC2-gate-nodi.log`: `open attach_with_buffer=1044 commit=1045`, `closed attach_with_buffer=0 commit=0`; screenshot `/tmp/step2-autopilot/shots/runC2-shot.png` |
+| Pi no-vsync refusal D | PASS | `IVI_WL_VSYNC=0`: `[WaylandEglBackend] wp_presentation unusable...`; `[FlutterView] view 0: hide refused; this backend cannot park vsync...`; no hide-complete/gate-closed |
+
+## Diag fix (f3085656)
+- Fixed stress stall cause: recursive `std::function run_cycle` captured by value while empty (`hide_probe.cc` old :244) caused empty-call in gap handler. Replaced with `shared_ptr<StressRunner>`; timer handlers post to platform strand; handler bodies try/catch log `[HideProbe] stress handler exception`.
+- `stress_cycle` set before `Hide()` and cleared after `Show()` so view emits `cycle K hide-complete/show-call`.
+- `ArmShowToFirstPresent()` called before `Show()` in `DoShow()` and stress path; Run A now logs `show->first-present ms=N`.
+- Local x86_64 build PASS; `ctest` 100% (41/41).
