@@ -48,7 +48,19 @@ Thread ownership: `m_damage_history`, `m_existing_damage_map`, `m_damage_invalid
 | `shell/view/compositor_surface.cc:216` | compositor surface | Out of scope for Step 2 gate | Needs targeted audit; not in EGL present callback path. |
 | `PresentLayerDirect` name | n/a | N/A | No symbol in this tree; audited 1474 swap is inside PresentLayers. |
 
-## Status
+## Step 3: wlr-foreign-toplevel minimize/restore (sigg-hide-v2)
+
+Builds on Step 2 present gate. Goal: visual hide on Wayland/labwc by minimizing our own toplevel via `zwlr_foreign_toplevel_manager_v1`, while keeping parking+gate semantics.
+
+### Design
+- Protocol: vendored `wlr-foreign-toplevel-management-unstable-v1.xml` (swaywm/wlr-protocols, MIT/X11), scanner-generated with `EMIT_INTERFACE_TABLES`.
+- `ForeignToplevelClient` (`shell/wayland/foreign_toplevel_client*.cc`): binds manager on registry, tracks handles/app_id/title/minimized/activated/fullscreen/maximized. `state` updates pending flags; `done` commits atomically and fires confirm only when own handle minimized==wanted. FindOwn requires synced initial pass; returns `ok/not-found(toplevel-not-found)/ambiguous/not-synced`. No "only one toplevel" fallback.
+- Initial sync: Display ctor, after registry roundtrips and before `StartEvents()`, performs one blocking `wl_display_roundtrip` when manager is bound, then `MarkSynced()` (no reactor competition). Unbound manager marks synced.
+- Threading: Wayland reactor `Display::ioc_` is `App::primary_ioc_`, different from platform TaskRunner strand. Hide start platform strand -> reactor post for FindOwn/minimize/confirm. Confirm/timeout reactor -> platform strand post for rollback/Show/MethodResult reply. Wayland requests only on reactor; `wl_display_flush` after minimize/restore/activate.
+- Async channel: `sigg_launcher/window` hide/show return async replies on platform strand exactly once (`OnceFlag`). Hide: refuse if !CanParkVsync (`not-parked`), find own handle, set_minimized, wait `done` confirm (1s steady_timer reactor), then HideWithResult/park+gate. Timeout/failure: open gate, clear kAppHidden, unpark, schedule frame, send unset_minimized, reply `minimize-failed`. Show: restore+activate (keyboard seat; if no seat skip activate, log, activated=false), always Show() even if unconfirmed; reply restored/activated/unconfirmed.
+- Diag probe reuses same view entry points.
+
+### Status
 
 | Item | Result | Notes |
 |---|---|---|
@@ -57,13 +69,15 @@ Thread ownership: `m_damage_history`, `m_existing_damage_map`, `m_damage_invalid
 | FlutterView Hide/Show gate coupling | built/unit-tested x86_64 PASS | gate opens on any kAppHidden clear |
 | Damage-history invalidation | built/unit-tested x86_64 PASS | raster-consumed atomic request; not EGL-isolated unit test |
 | Diag/build markers | built/unit-tested x86_64 PASS | drop-able commits |
-| Old smoke run (pre-gate binary) | invalid: binary lacked the gate | strings count 0 for gate/HideMark/Build; hidden-phase attach observed but not attributable to gate |
-| Aarch64 build/package | PASS | CI `sigg-pi-build` run `46171687166` (f3085656), artifact `ivi-step2-f3085656.tar.gz`, sha256 `bfbdd109f67f9a213c9ed884eee09fa72e944b645add03b4f4778f09532ac11b`, Pi `[Build] sha=f3085656 built=Nov 28 2026 17:41:46 gate=present_gate diag=hide_probe` |
-| Pi smoke A | PASS | `runA-smoke.log`: hide-complete/show-call markers present; `[HideProbe] show->first-present ms=20`; no homescreen left running |
-| Pi stress B | PASS (gate evidence) | `runB-stress.log`: `cycles_done=50 stress_complete=1 stress_handler_exceptions=0 hidden_attach=0 hidden_commit=0 gate_skipped_sum=4` (gate_skipped from diag counter, not wayland attach/commit). Timeout-killed after completion; no homescreen left running |
-| Pi gate-only C1 | PASS | `runC1-gate.log`: `open attach_with_buffer=1072 commit=1073`, `closed attach_with_buffer=0 commit=0`; gate close/open markers present; screenshot `/tmp/step2-autopilot/shots/runC1-shot.png` |
-| Pi gate-only C2 (SIGG_DISABLE_DAMAGE_INVALIDATE=1) | PASS | `runC2-gate-nodi.log`: `open attach_with_buffer=1044 commit=1045`, `closed attach_with_buffer=0 commit=0`; screenshot `/tmp/step2-autopilot/shots/runC2-shot.png` |
-| Pi no-vsync refusal D | PASS | `IVI_WL_VSYNC=0`: `[WaylandEglBackend] wp_presentation unusable...`; `[FlutterView] view 0: hide refused; this backend cannot park vsync...`; no hide-complete/gate-closed |
+| Foreign toplevel confirm unit tests | built/unit-tested x86_64 PASS | state-before-done, done confirms, timeout once, late event ignored |
+| Step 2 Pi validation (present gate) | PASS | CI run `46171687166` / f3085656; A-D PASS as recorded below |
+| Step 3 Aarch64 build/package | pending | CI on fork sigg-hide-v2 |
+| Pi E1 smoke | pending | minimize confirmed, 0/0 hidden attach/commit, restore+frames |
+| Pi E2 stress x20 | pending | 20/20, 0 hidden attach/commit, no minimize-failed |
+| Pi E3 IVI_WL_VSYNC=0 | pending | not-parked, no minimize request |
+| Pi E4 two instances | pending | ambiguous/refusal rollback if safe |
+
+## Step 2 validation details (f3085656)
 
 ## Diag fix (f3085656)
 - Fixed stress stall cause: recursive `std::function run_cycle` captured by value while empty (`hide_probe.cc` old :244) caused empty-call in gap handler. Replaced with `shared_ptr<StressRunner>`; timer handlers post to platform strand; handler bodies try/catch log `[HideProbe] stress handler exception`.
