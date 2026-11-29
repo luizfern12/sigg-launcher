@@ -12,6 +12,7 @@ typedef ProcessStarter = Future<Process> Function(
   String executable,
   List<String> arguments, {
   String? workingDirectory,
+  Map<String, String>? environment,
 });
 
 class GameLauncher {
@@ -85,12 +86,18 @@ class GameLauncher {
         debugPrint('GameLauncher.hide failure=${hide.failure} code=${hide.errorCode} policy=$policy');
         _showError(messenger, 'Falha ao ocultar launcher (${hide.errorCode ?? hide.failure.name}); prosseguindo.');
       }
+      final env = <String, String>{};
+      final wayland = Platform.environment['WAYLAND_DISPLAY'];
+      if (wayland != null && wayland.isNotEmpty) env['WAYLAND_DISPLAY'] = wayland;
+      final xdg = Platform.environment['XDG_RUNTIME_DIR'];
+      if (xdg != null && xdg.isNotEmpty) env['XDG_RUNTIME_DIR'] = xdg;
       final process = await processStarter('sh', ['-c', command],
-          workingDirectory: workingDirectory);
+          workingDirectory: workingDirectory,
+          environment: env.isEmpty ? null : env);
       final stderr = StringBuffer();
       process.stderr.transform(utf8.decoder).listen(stderr.write);
       process.stdout.drain<void>();
-      debugPrint('GameLauncher.start title="${game.title}" pid=${process.pid} cwd=${workingDirectory ?? "."} cmd=$command');
+      debugPrint('GameLauncher.start title="${game.title}" pid=${process.pid} cwd=${workingDirectory ?? "."} cmd=$command env=$env');
       unawaited(_reportEarlyExit(messenger, game, process, stderr));
       final code = await process.exitCode;
       final errLines = stderr.toString().split(RegExp(r'\r?\n'));

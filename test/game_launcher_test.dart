@@ -50,7 +50,7 @@ void main() {
     final calls = <String>[];
     GameLauncher.hideWindow = () async { calls.add('hide'); return const HideResult(parked:true,minimized:true,minimizeSupported:true,failure:HideFailure.none); };
     GameLauncher.showWindow = () async { calls.add('show'); return const ShowResult(restored:true,activated:true); };
-    GameLauncher.processStarter = (e,a,{workingDirectory}) async { calls.add('start'); return FakeProcess(exit: Future<int>.value(0)); };
+    GameLauncher.processStarter = (e,a,{workingDirectory,environment}) async { calls.add('start'); return FakeProcess(exit: Future<int>.value(0)); };
     await pump(tester, (ctx) => GameLauncher.launch(ctx, _game('/bin/true')));
     expect(calls, ['hide','start','show']);
     expect(GameRunState.instance.running, isFalse);
@@ -60,7 +60,7 @@ void main() {
     final calls = <String>[];
     GameLauncher.hideWindow = () async => const HideResult(parked:false,minimized:false,minimizeSupported:true,failure:HideFailure.notParked,errorCode:'not-parked');
     GameLauncher.showWindow = () async { calls.add('show'); return const ShowResult(restored:true,activated:true); };
-    GameLauncher.processStarter = (e,a,{workingDirectory}) async { calls.add('start'); return FakeProcess(exit: Future.value(0)); };
+    GameLauncher.processStarter = (e,a,{workingDirectory,environment}) async { calls.add('start'); return FakeProcess(exit: Future.value(0)); };
     await pump(tester, (ctx) => GameLauncher.launch(ctx, _game('/bin/true')));
     expect(calls, ['start','show']);
   });
@@ -69,7 +69,7 @@ void main() {
     final calls = <String>[];
     GameLauncher.hideWindow = () async => const HideResult(parked:false,minimized:false,minimizeSupported:true,failure:HideFailure.minimizeFailed,errorCode:'minimize-failed');
     GameLauncher.showWindow = () async { calls.add('show'); return const ShowResult(restored:true,activated:true); };
-    GameLauncher.processStarter = (e,a,{workingDirectory}) async { calls.add('start'); return FakeProcess(exit: Future.value(0)); };
+    GameLauncher.processStarter = (e,a,{workingDirectory,environment}) async { calls.add('start'); return FakeProcess(exit: Future.value(0)); };
     await pump(tester, (ctx) => GameLauncher.launch(ctx, _game('/bin/true')));
     expect(calls, ['start','show']);
   });
@@ -78,7 +78,7 @@ void main() {
     var showCalls = 0;
     GameLauncher.hideWindow = () async => const HideResult(parked:true,minimized:true,minimizeSupported:true,failure:HideFailure.none);
     GameLauncher.showWindow = () async { showCalls++; return const ShowResult(restored:true,activated:false,warning:'timeout',errorCode:'restore-unconfirmed'); };
-    GameLauncher.processStarter = (e,a,{workingDirectory}) async => FakeProcess(exit: Future.value(0));
+    GameLauncher.processStarter = (e,a,{workingDirectory,environment}) async => FakeProcess(exit: Future.value(0));
     await pump(tester, (ctx) => GameLauncher.launch(ctx, _game('/bin/true')));
     expect(showCalls, 1);
   });
@@ -87,7 +87,7 @@ void main() {
     var shown = 0;
     GameLauncher.hideWindow = () async => const HideResult(parked:true,minimized:true,minimizeSupported:true,failure:HideFailure.none);
     GameLauncher.showWindow = () async { shown++; return const ShowResult(restored:true,activated:true); };
-    GameLauncher.processStarter = (e,a,{workingDirectory}) async => FakeProcess(exit: Future.value(1), stderr: Stream.value(utf8.encode('boom')));
+    GameLauncher.processStarter = (e,a,{workingDirectory,environment}) async => FakeProcess(exit: Future.value(1), stderr: Stream.value(utf8.encode('boom')));
     await pump(tester, (ctx) => GameLauncher.launch(ctx, _game('/bin/true')));
     expect(shown, 1);
   });
@@ -96,7 +96,7 @@ void main() {
     var shown = 0;
     GameLauncher.hideWindow = () async => const HideResult(parked:true,minimized:true,minimizeSupported:true,failure:HideFailure.none);
     GameLauncher.showWindow = () async { shown++; return const ShowResult(restored:true,activated:true); };
-    GameLauncher.processStarter = (e,a,{workingDirectory}) async { throw const ProcessException('sh', ['-c','bad']); };
+    GameLauncher.processStarter = (e,a,{workingDirectory,environment}) async { throw const ProcessException('sh', ['-c','bad']); };
     await pump(tester, (ctx) => GameLauncher.launch(ctx, _game('/bin/bad')));
     expect(shown, 1);
     expect(GameRunState.instance.running, isFalse);
@@ -112,7 +112,7 @@ void main() {
       return const ShowResult(restored:true,activated:true);
     };
     GameLauncher.delay = (d) async { calls.add('delay:${d.inMilliseconds}'); };
-    GameLauncher.processStarter = (e,a,{workingDirectory}) async => FakeProcess(exit: Future.value(0));
+    GameLauncher.processStarter = (e,a,{workingDirectory,environment}) async => FakeProcess(exit: Future.value(0));
     await pump(tester, (ctx) => GameLauncher.launch(ctx, _game('/bin/true')));
     expect(calls, ['show1','delay:500','show2']);
   });
@@ -122,7 +122,7 @@ void main() {
     final exit = Completer<int>();
     GameLauncher.hideWindow = () async { calls.add('hide'); return const HideResult(parked:true,minimized:true,minimizeSupported:true,failure:HideFailure.none); };
     GameLauncher.showWindow = () async { calls.add('show'); return const ShowResult(restored:true,activated:true); };
-    GameLauncher.processStarter = (e,a,{workingDirectory}) async { calls.add('start'); return FakeProcess(exit: exit.future); };
+    GameLauncher.processStarter = (e,a,{workingDirectory,environment}) async { calls.add('start'); return FakeProcess(exit: exit.future); };
     late BuildContext ctx;
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (c) { ctx = c; return const SizedBox(); }))));
     final first = GameLauncher.launch(ctx, _game('/bin/one'));
